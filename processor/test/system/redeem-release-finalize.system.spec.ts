@@ -26,13 +26,13 @@ describeSystem('redeem → release → finalize against a deployed processor', (
 
   beforeEach(async () => {
     email = testEmail();
-    await backend.grant(email, GRANT);
     cart = await ct.createCart({
       email,
       storeKey: store.storeKey,
       currency: store.currency,
       country: store.country,
     });
+    await backend.grant(email, GRANT);
     sessionId = await ct.createSession(cart!.id);
   });
 

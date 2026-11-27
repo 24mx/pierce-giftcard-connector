@@ -39,13 +39,13 @@ describeSystem('redeeming exactly the points picked (redeemPoints)', () => {
   });
 
   const openCart = async (store: (typeof env.loyaltyStores)[number], grant: number) => {
-    await backend.grant(email, grant);
     cart = await ct.createCart({
       email,
       storeKey: store.storeKey,
       currency: store.currency,
       country: store.country,
     });
+    await backend.grant(email, grant);
     return ct.createSession(cart.id);
   };
 

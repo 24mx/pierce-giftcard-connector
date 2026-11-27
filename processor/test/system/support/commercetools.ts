@@ -2,6 +2,12 @@ import { Cart, CartDiscountDraft, createApiBuilderFromCtpClient } from '@commerc
 import { ClientBuilder } from '@commercetools/ts-client';
 import { SystemEnv } from './env';
 
+/**
+ * Who owns a test cart: a customer whose e-mail is verified (the processor holds points only for one), a
+ * customer whose e-mail is not (as after registration or `changeEmail`), or no customer.
+ */
+export type CartAccount = 'verified' | 'unverified' | 'guest';
+
 type CreateCartOptions = {
   email: string;
   /** Give the cart the storefront's custom type up front, so the processor takes the setCustomField path. */
@@ -14,6 +20,8 @@ type CreateCartOptions = {
   country?: string;
   /** Units of `env.sku` on the cart; more than one leaves room for a voucher and points side by side. */
   quantity?: number;
+  /** Who owns the cart; a customer with a verified e-mail by default. */
+  account?: CartAccount;
 };
 
 /**
@@ -48,13 +56,14 @@ export const commercetools = (env: SystemEnv) => {
 
   /**
    * The processor names the points owner by the cart's customer ACCOUNT and refuses a guest cart
-   * (CustomerNotIdentified), so every test cart belongs to a fresh customer with the test email.
+   * (CustomerNotIdentified), so a test cart belongs to a fresh customer with the test email unless the
+   * test asks for a guest one.
    */
-  const createCustomer = async (email: string): Promise<string> =>
+  const createCustomer = async (email: string, isEmailVerified: boolean): Promise<string> =>
     (
       await api
         .customers()
-        .post({ body: { email, password: `System-${Math.random().toString(36).slice(2)}-1` } })
+        .post({ body: { email, isEmailVerified, password: `System-${Math.random().toString(36).slice(2)}-1` } })
         .execute()
     ).body.customer.id;
 
@@ -90,8 +99,9 @@ export const commercetools = (env: SystemEnv) => {
       currency = env.currency,
       country = env.country,
       quantity = 1,
+      account = 'verified',
     }: CreateCartOptions): Promise<Cart> {
-      const customerId = await createCustomer(email);
+      const customerId = account === 'guest' ? undefined : await createCustomer(email, account === 'verified');
       const path = storeKey
         ? `${apiUrl}/${projectKey}/in-store/key=${storeKey}/carts`
         : `${apiUrl}/${projectKey}/carts`;
@@ -102,7 +112,7 @@ export const commercetools = (env: SystemEnv) => {
           currency,
           country,
           customerEmail: email,
-          customerId,
+          ...(customerId && { customerId }),
           lineItems: [{ sku: env.sku, quantity }],
           shippingAddress: { country },
           ...(withStorefrontType && {
@@ -111,7 +121,9 @@ export const commercetools = (env: SystemEnv) => {
         }),
       });
       if (!response.ok) {
-        await deleteCustomer(customerId);
+        if (customerId) {
+          await deleteCustomer(customerId);
+        }
         throw new Error(`cart creation failed: ${response.status} ${await response.text()}`);
       }
       return (await response.json()) as Cart;

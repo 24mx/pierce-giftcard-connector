@@ -105,7 +105,6 @@ describeSystem('production vouchers and gift-card codes next to points', () => {
 
   beforeEach(async () => {
     email = testEmail();
-    await backend.grant(email, GRANT);
     cart = await ct.createCart({
       email,
       storeKey: store.storeKey,
@@ -113,6 +112,7 @@ describeSystem('production vouchers and gift-card codes next to points', () => {
       country: store.country,
       quantity: QUANTITY,
     });
+    await backend.grant(email, GRANT);
     undiscounted = cart!.totalPrice.centAmount;
     sessionId = await ct.createSession(cart!.id);
   });

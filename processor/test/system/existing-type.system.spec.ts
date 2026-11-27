@@ -23,7 +23,6 @@ describeSystem('a cart that already carries the storefront cart type', () => {
 
   beforeEach(async () => {
     email = testEmail();
-    await backend.grant(email, 10_000);
     cart = await ct.createCart({
       email,
       withStorefrontType: true,
@@ -31,6 +30,7 @@ describeSystem('a cart that already carries the storefront cart type', () => {
       currency: store.currency,
       country: store.country,
     });
+    await backend.grant(email, 10_000);
     sessionId = await ct.createSession(cart!.id);
   });
 

@@ -76,9 +76,10 @@ Scenarios, one file each:
 | `discount-not-applied.system.spec.ts` | with one denomination discount deactivated, redeem answers 409 `DiscountNotApplied`, the hold is voided and the cart carries no fields. While this file runs, `loyalty-<storeKey>-D1` (the first Store in `SYSTEM_LOYALTY_STORES`) is off on the shared project: any other redeem of an odd cent amount **in that Store** fails the same way until `afterAll` restores it |
 | `abandonment.system.spec.ts` | after redeem, the backend's sweep narrowed to this customer (`test-hooks/sweep?ttlMinutes=0&userId=…`) clears the cart and the balance is whole again |
 | `multi-store-redeem.system.spec.ts` | one case per entry in `SYSTEM_LOYALTY_STORES`: a cart in that Store redeems in that Store's own currency against that Store's own scoped denomination set |
+| `account-identity.system.spec.ts` | the points owner is the cart's account: an account with a verified e-mail reads its balance and redeems; one whose e-mail is not verified reads its balance but redeem is 403 `CustomerEmailNotVerified` and nothing is held; a guest cart is 400 `CustomerNotIdentified` on balance and on redeem |
 | `marketing-vouchers.system.spec.ts` | points next to copies of the production code-gated discounts (50 EUR gift card, 15% and 100 EUR `StopAfterThisDiscount`, partner 99%), in both orders: the cap follows the reduced cart, line-item vouchers and points both apply, and a total-price voucher ranked above the points refuses a redeem with `DiscountNotApplied` — or, added after the points, silently drops them off the cart while the hold stays. The `system-mirror-*` discounts and codes are created on first run and kept |
 
-Every test creates its own cart and customer email, and `afterEach` calls the backend's
+Every test creates its own cart and a customer with a verified e-mail (`createCart({ account })` makes an unverified one or a guest cart instead), then grants points: loyalty grants only to an e-mail that has a commercetools account. `afterEach` calls the backend's
 `test-hooks/holds/release` for that email and deletes the cart, so a failed run leaves nothing behind.
 
 ## How to test against this connector (for the storefront team)

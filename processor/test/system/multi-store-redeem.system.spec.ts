@@ -32,8 +32,8 @@ describeSystem('redeeming in a specific store and currency', () => {
   test.each(env.loyaltyStores.map((store) => [store.storeKey, store.currency, store.country] as const))(
     'redeems 100 points worth of the local currency in store %s (%s, %s)',
     async (storeKey, currency, country) => {
-      await backend.grant(email, 10_000);
       cart = await ct.createCart({ email, storeKey, currency, country });
+      await backend.grant(email, 10_000);
       const sessionId = await ct.createSession(cart.id);
       const before = cart.totalPrice.centAmount;
 
