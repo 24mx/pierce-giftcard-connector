@@ -14,9 +14,8 @@ import {
 } from '../src/clients/cart-redemption-fields.client';
 import { MockCustomError } from '../src/errors/mock-api.error';
 import { DenominationCartRedemption } from '../src/redemption/denomination-cart-redemption';
-import { CustomerEmailClient } from '../src/clients/customer-email.client';
 import { SessionExpiryClient } from '../src/clients/session-expiry.client';
-import { cartCarryingRedemption, customerIdFor, getCartOK, getCartWithCustomerEmail } from './mocks/coco';
+import { cartCarryingRedemption, getCartOK, getCartWithCustomerEmail } from './mocks/coco';
 
 const LOYALTY_URL = 'https://loyalty.test';
 
@@ -87,21 +86,6 @@ class FakeCartFields implements CartRedemptionFieldsClient {
   }
 }
 
-/**
- * Resolves the ids test carts carry (`customerIdFor(email)`) to that email, as a logged-in customer's
- * account would; `accounts` overrides that for a customer whose account email differs from the cart's.
- */
-class FakeCustomers implements CustomerEmailClient {
-  public accounts = new Map<string, string | null>();
-
-  async emailOf(customerId: string): Promise<string | null> {
-    if (this.accounts.has(customerId)) {
-      return this.accounts.get(customerId) ?? null;
-    }
-    return customerId.startsWith('customer:') ? customerId.slice('customer:'.length) : null;
-  }
-}
-
 /** The checkout session the request runs under expires at `expiry` (null: it could not be read). */
 class FakeSessions implements SessionExpiryClient {
   public expiry: string | null = '2099-01-01T10:20:45.661Z';
@@ -124,7 +108,6 @@ const setupConfig = (extra: Record<string, unknown> = {}) =>
   } as any);
 
 const balanceBody = (overrides: Record<string, unknown> = {}) => ({
-  userId: 'demo@example.com',
   points: 2600,
   amount: { centAmount: 2600, currencyCode: 'EUR' },
   rateToEur: 1,
@@ -151,7 +134,6 @@ const holdEcho = () =>
 describe('loyalty-redemption.service', () => {
   const server = setupServer();
   let cartFields: FakeCartFields;
-  let customers: FakeCustomers;
   let sessions: FakeSessions;
   let service: LoyaltyRedemptionService;
 
@@ -159,14 +141,12 @@ describe('loyalty-redemption.service', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     cartFields = new FakeCartFields();
-    customers = new FakeCustomers();
     sessions = new FakeSessions();
     service = new LoyaltyRedemptionService({
       ctCartService: paymentSDK.ctCartService,
       ctPaymentService: paymentSDK.ctPaymentService,
       ctOrderService: paymentSDK.ctOrderService,
       cartRedemption: new DenominationCartRedemption(cartFields, async () => undefined),
-      customers,
       sessions,
     });
     // The real getPaymentAmount fetches every payment on the cart from commercetools; there are none
@@ -212,7 +192,8 @@ describe('loyalty-redemption.service', () => {
 
       const result = await service.balance('');
 
-      expect(url?.searchParams.get('userId')).toBe('demo@example.com');
+      expect(url?.searchParams.get('accountId')).toBe(cart.customerId);
+      expect(url?.searchParams.has('userId')).toBe(false);
       expect(url?.searchParams.get('currency')).toBe('EUR');
       expect(url?.searchParams.get('cartId')).toBe(cart.id);
       expect(url?.searchParams.get('cartTotal')).toBe('4999');
@@ -249,7 +230,7 @@ describe('loyalty-redemption.service', () => {
       expect(result.openRedemptionPoints).toBe(1026);
     });
 
-    test('throws CustomerNotIdentified when the cart has no email', async () => {
+    test('throws CustomerNotIdentified when the cart belongs to no customer account', async () => {
       setupConfig();
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(getCartOK({ customerEmail: undefined }));
 
@@ -273,10 +254,9 @@ describe('loyalty-redemption.service', () => {
       expect(backendCalled).toBe(false);
     });
 
-    test('names the customer account, not the email written on the cart', async () => {
+    test('names the customer account, never the email written on the cart', async () => {
       setupConfig();
-      const cart = getCartWithCustomerEmail('someone-else@example.com');
-      customers.accounts.set(customerIdFor('someone-else@example.com'), 'Owner@Example.COM');
+      const cart = getCartWithCustomerEmail('someone-else@example.com', { customerId: 'account-of-the-owner' });
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
       let url: URL | undefined;
       server.use(
@@ -288,7 +268,8 @@ describe('loyalty-redemption.service', () => {
 
       await service.balance('');
 
-      expect(url?.searchParams.get('userId')).toBe('owner@example.com');
+      expect(url?.searchParams.get('accountId')).toBe('account-of-the-owner');
+      expect(url?.search).not.toContain('example.com');
     });
 
     /**
@@ -332,11 +313,16 @@ describe('loyalty-redemption.service', () => {
       expect(url?.searchParams.has('sessionExpiresAt')).toBe(false);
     });
 
-    test('refuses a cart whose customer account no longer exists', async () => {
+    test('refuses a cart whose customer account loyalty cannot find in commercetools', async () => {
       setupConfig();
-      const cart = getCartWithCustomerEmail('gone@example.com');
-      customers.accounts.set(customerIdFor('gone@example.com'), null);
-      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+      jest
+        .spyOn(DefaultCartService.prototype, 'getCart')
+        .mockResolvedValue(getCartWithCustomerEmail('gone@example.com'));
+      server.use(
+        http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () =>
+          HttpResponse.json({ error: 'no such account' }, { status: 404 }),
+        ),
+      );
 
       await expect(service.balance('')).rejects.toMatchObject({ code: 'CustomerNotIdentified' });
     });
@@ -348,7 +334,7 @@ describe('loyalty-redemption.service', () => {
         .mockResolvedValue(getCartWithCustomerEmail('demo@example.com'));
       server.use(
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () =>
-          HttpResponse.json({ userId: 'x', points: 1, amount: { centAmount: 1, currencyCode: 'EUR' }, rateToEur: 1 }),
+          HttpResponse.json({ points: 1, amount: { centAmount: 1, currencyCode: 'EUR' }, rateToEur: 1 }),
         ),
       );
 
@@ -396,6 +382,21 @@ describe('loyalty-redemption.service', () => {
       expect(cartFields.writes).toStrictEqual([]);
     });
 
+    test('refuses a hold for an account loyalty cannot find in commercetools, writing nothing', async () => {
+      setupConfig();
+      jest
+        .spyOn(DefaultCartService.prototype, 'getCart')
+        .mockResolvedValue(getCartWithCustomerEmail('gone@example.com'));
+      server.use(
+        http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, () =>
+          HttpResponse.json({ error: 'no such account' }, { status: 404 }),
+        ),
+      );
+
+      await expect(redeem(1000)).rejects.toMatchObject({ code: 'CustomerNotIdentified' });
+      expect(cartFields.writes).toStrictEqual([]);
+    });
+
     test('holds first, then writes the denominations, and reports the applied amount', async () => {
       setupConfig();
       const cart = getCartWithCustomerEmail('Demo@Example.COM');
@@ -419,7 +420,7 @@ describe('loyalty-redemption.service', () => {
 
       expect(order).toStrictEqual(['hold', 'write']);
       expect(holdBody).toMatchObject({
-        userId: 'demo@example.com',
+        accountId: cart.customerId,
         cartId: cart.id,
         amount: { centAmount: 1234, currencyCode: 'EUR' },
         cartTotal: { centAmount: 4999, currencyCode: 'EUR' },
@@ -789,7 +790,7 @@ describe('loyalty-redemption.service', () => {
 
       expect(bodies).toHaveLength(1);
       expect(bodies[0]).toMatchObject({
-        userId: 'demo@example.com',
+        accountId: cart.customerId,
         cartId: cart.id,
         points: 7,
         currencyCode: 'GBP',

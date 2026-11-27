@@ -36,7 +36,6 @@ import { getCartIdFromContext, getCtSessionIdFromContext } from '../libs/fastify
 import { MockCustomError } from '../errors/mock-api.error';
 import { BalanceConverter } from './converters/balance-converter';
 import { CartRedemption } from '../redemption/cart-redemption';
-import { CustomerEmailClient } from '../clients/customer-email.client';
 import { SessionExpiryClient } from '../clients/session-expiry.client';
 import packageJSON from '../../package.json';
 import { log } from '../libs/logger';
@@ -46,7 +45,6 @@ export type LoyaltyRedemptionServiceOptions = {
   ctPaymentService: CommercetoolsPaymentService;
   ctOrderService: CommercetoolsOrderService;
   cartRedemption: CartRedemption;
-  customers: CustomerEmailClient;
   sessions: SessionExpiryClient;
 };
 
@@ -63,14 +61,12 @@ export type LoyaltyRedemptionServiceOptions = {
  */
 export class LoyaltyRedemptionService extends AbstractGiftCardService {
   private readonly cartRedemption: CartRedemption;
-  private readonly customers: CustomerEmailClient;
   private readonly sessions: SessionExpiryClient;
   private readonly balanceConverter = new BalanceConverter();
 
   constructor(opts: LoyaltyRedemptionServiceOptions) {
     super(opts.ctCartService, opts.ctPaymentService, opts.ctOrderService);
     this.cartRedemption = opts.cartRedemption;
-    this.customers = opts.customers;
     this.sessions = opts.sessions;
   }
 
@@ -124,12 +120,12 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
    */
   async balance(_code: string): Promise<BalanceResponseSchemaDTO> {
     const cart = await this.ctCartService.getCart({ id: getCartIdFromContext() });
-    const userId = await this.getLoyaltyUserId(cart);
+    const accountId = this.getLoyaltyAccountId(cart);
     const stillOwed = await this.ctCartService.getPaymentAmount({ cart });
     const undiscounted = stillOwed.centAmount + this.cartRedemption.amountOn(cart);
     try {
       const result = await LoyaltyAPI().balance({
-        userId,
+        accountId,
         currencyCode: stillOwed.currencyCode,
         cartId: cart.id,
         cartTotal: undiscounted,
@@ -175,7 +171,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       // carry at all can be refused now, before the ledger is touched.
       this.cartRedemption.assertCurrency(cart.totalPrice.currencyCode);
     }
-    const userId = await this.getLoyaltyUserId(cart);
+    const accountId = this.getLoyaltyAccountId(cart);
 
     // A previous redeem on this cart is replaced, never stacked: the backend allows one open hold per
     // cart, and the field can only hold one redemption anyway. The backend releases it (discount off
@@ -201,7 +197,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
     let hold: LoyaltyHoldResponse;
     try {
       hold = await LoyaltyAPI().hold({
-        userId,
+        accountId,
         redemptionId,
         cartId: cart.id,
         ...(redeemAmount ? { amount: redeemAmount } : { points: redeemPoints, currencyCode: stillOwed.currencyCode }),
@@ -360,21 +356,23 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
   }
 
   /**
-   * The loyalty userId is the email of the customer account the cart belongs to, lowercased. A guest
-   * cart (no customerId) is refused however plausible its email looks: the session only proves the
-   * caller owns this cart, and a guest can write any address onto it.
+   * Loyalty is told the customer account the cart belongs to and finds the person it belongs to
+   * itself (decision-15). A guest cart (no customerId) is refused however plausible its email looks:
+   * the session only proves the caller owns this cart, and a guest can write any address onto it.
    */
-  private async getLoyaltyUserId(cart: Cart): Promise<string> {
-    const accountEmail = cart.customerId ? await this.customers.emailOf(cart.customerId) : null;
-    const userId = accountEmail?.trim().toLowerCase();
-    if (!userId) {
-      throw new MockCustomError({
-        message: 'the cart belongs to no customer account, loyalty points cannot be identified',
-        code: 400,
-        key: 'CustomerNotIdentified',
-      });
+  private getLoyaltyAccountId(cart: Cart): string {
+    if (!cart.customerId) {
+      throw this.customerNotIdentified();
     }
-    return userId;
+    return cart.customerId;
+  }
+
+  private customerNotIdentified(): MockCustomError {
+    return new MockCustomError({
+      message: 'the cart belongs to no customer account, loyalty points cannot be identified',
+      code: 400,
+      key: 'CustomerNotIdentified',
+    });
   }
 
   /**
@@ -456,6 +454,10 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
           code: 400,
           key: 'CurrencyNotMatch',
         });
+      case 404:
+        // Only balance and hold come here with a 404, and both name the account: commercetools no
+        // longer has it, so there is no one to spend the points for.
+        return this.customerNotIdentified();
       case 409:
         if (e.body?.existingRedemptionId) {
           return new MockCustomError({

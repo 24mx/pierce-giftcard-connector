@@ -71,7 +71,6 @@ describe('loyalty-redemption.service on any cart representation', () => {
       ctPaymentService: paymentSDK.ctPaymentService,
       ctOrderService: paymentSDK.ctOrderService,
       cartRedemption: representation,
-      customers: { emailOf: async () => 'demo@example.com' },
       sessions: { expiryOf: async () => null },
     });
     jest.spyOn(Config, 'getConfig').mockReturnValue({
@@ -115,7 +114,6 @@ describe('loyalty-redemption.service on any cart representation', () => {
       http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
         url = new URL(request.url);
         return HttpResponse.json({
-          userId: 'demo@example.com',
           points: 2600,
           amount: { centAmount: 2600, currencyCode: 'EUR' },
           rateToEur: 1,

@@ -30,7 +30,6 @@ describe('loyalty.client', () => {
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           receivedUrl = new URL(request.url);
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 2600,
             amount: { centAmount: 2600, currencyCode: 'EUR' },
             rateToEur: 1,
@@ -38,16 +37,15 @@ describe('loyalty.client', () => {
         }),
       );
 
-      const result = await client.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      const result = await client.balance({ accountId: 'account-1', currencyCode: 'EUR' });
 
-      expect(receivedUrl?.searchParams.get('userId')).toStrictEqual('demo@example.com');
+      expect(receivedUrl?.searchParams.get('accountId')).toStrictEqual('account-1');
       expect(receivedUrl?.searchParams.get('currency')).toStrictEqual('EUR');
       // Naming no cart leaves both cart parameters off the wire entirely: the backend answers a
       // partial pair with a 400, and reads their absence as "no cap wanted".
       expect(receivedUrl?.searchParams.has('cartId')).toBe(false);
       expect(receivedUrl?.searchParams.has('cartTotal')).toBe(false);
       expect(result).toStrictEqual({
-        userId: 'demo@example.com',
         points: 2600,
         amount: { centAmount: 2600, currencyCode: 'EUR' },
         rateToEur: 1,
@@ -60,7 +58,6 @@ describe('loyalty.client', () => {
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           receivedUrl = new URL(request.url);
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 2600,
             amount: { centAmount: 29899, currencyCode: 'SEK' },
             rateToEur: 11.499937,
@@ -70,7 +67,7 @@ describe('loyalty.client', () => {
       );
 
       const result = await client.balance({
-        userId: 'demo@example.com',
+        accountId: 'account-1',
         currencyCode: 'SEK',
         cartId: 'cart-1',
         cartTotal: 5175,
@@ -89,7 +86,7 @@ describe('loyalty.client', () => {
         ),
       );
 
-      const result = client.balance({ userId: 'demo@example.com', currencyCode: 'USD' });
+      const result = client.balance({ accountId: 'account-1', currencyCode: 'USD' });
 
       await expect(result).rejects.toThrow(LoyaltyApiError);
       await expect(result).rejects.toMatchObject({
@@ -101,7 +98,7 @@ describe('loyalty.client', () => {
     test('throws a LoyaltyApiError with status 0 when the backend is unreachable', async () => {
       mockServer.use(http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () => HttpResponse.error()));
 
-      const result = client.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      const result = client.balance({ accountId: 'account-1', currencyCode: 'EUR' });
 
       await expect(result).rejects.toThrow(LoyaltyApiError);
       await expect(result).rejects.toMatchObject({ status: 0 });
@@ -116,7 +113,6 @@ describe('loyalty.client', () => {
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           seen.push(request.headers.get('x-api-key'));
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 1,
             amount: { centAmount: 1, currencyCode: 'EUR' },
           });
@@ -127,7 +123,7 @@ describe('loyalty.client', () => {
         }),
       );
 
-      await authenticated.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      await authenticated.balance({ accountId: 'account-1', currencyCode: 'EUR' });
       await authenticated.voidHold({ redemptionId: 'redemption-1' });
 
       expect(seen).toStrictEqual(['s3cret', 's3cret']);
@@ -139,14 +135,13 @@ describe('loyalty.client', () => {
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           seen = request.headers.get('x-api-key');
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 1,
             amount: { centAmount: 1, currencyCode: 'EUR' },
           });
         }),
       );
 
-      await client.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      await client.balance({ accountId: 'account-1', currencyCode: 'EUR' });
 
       expect(seen).toBeNull();
     });
@@ -170,7 +165,6 @@ describe('loyalty.client', () => {
             request.headers.get('x-api-key'),
           ]);
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 1,
             amount: { centAmount: 1, currencyCode: 'EUR' },
           });
@@ -185,7 +179,7 @@ describe('loyalty.client', () => {
         }),
       );
 
-      await behindAccess.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      await behindAccess.balance({ accountId: 'account-1', currencyCode: 'EUR' });
       await behindAccess.voidHold({ redemptionId: 'redemption-1' });
 
       expect(seen).toStrictEqual([
@@ -201,14 +195,13 @@ describe('loyalty.client', () => {
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           seen = [request.headers.get('cf-access-client-id'), request.headers.get('cf-access-client-secret')];
           return HttpResponse.json({
-            userId: 'demo@example.com',
             points: 1,
             amount: { centAmount: 1, currencyCode: 'EUR' },
           });
         }),
       );
 
-      await halfConfigured.balance({ userId: 'demo@example.com', currencyCode: 'EUR' });
+      await halfConfigured.balance({ accountId: 'account-1', currencyCode: 'EUR' });
 
       expect(seen).toStrictEqual([null, null]);
     });
@@ -225,7 +218,7 @@ describe('loyalty.client', () => {
       );
 
       const result = await client.hold({
-        userId: 'demo@example.com',
+        accountId: 'account-1',
         redemptionId: 'redemption-1',
         cartId: 'cart-1',
         amount: { centAmount: 2400, currencyCode: 'EUR' },
@@ -235,7 +228,7 @@ describe('loyalty.client', () => {
       // cartTotal travels with every hold: the backend measures the EUR 1 card floor against it, so
       // the rule lives in the ledger rather than only in this connector's arithmetic.
       expect(receivedBody).toStrictEqual({
-        userId: 'demo@example.com',
+        accountId: 'account-1',
         redemptionId: 'redemption-1',
         cartId: 'cart-1',
         amount: { centAmount: 2400, currencyCode: 'EUR' },
@@ -252,7 +245,7 @@ describe('loyalty.client', () => {
       );
 
       const result = client.hold({
-        userId: 'demo@example.com',
+        accountId: 'account-1',
         redemptionId: 'redemption-1',
         cartId: 'cart-1',
         amount: { centAmount: 999999, currencyCode: 'EUR' },

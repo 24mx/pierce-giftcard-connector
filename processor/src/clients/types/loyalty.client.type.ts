@@ -4,7 +4,8 @@ export type LoyaltyAmount = {
 };
 
 export type LoyaltyBalanceRequest = {
-  userId: string;
+  /** The commercetools id of the cart's customer account; loyalty finds the person it belongs to. */
+  accountId: string;
   currencyCode: string;
   /**
    * Naming a cart additionally asks what that cart would accept. Both or neither: the backend
@@ -24,7 +25,6 @@ export type LoyaltyCap = {
 };
 
 export type LoyaltyBalanceResponse = {
-  userId: string;
   points: number;
   amount: LoyaltyAmount;
   /** Local currency units per 1 EUR — converts slider positions without a request per tick. */
@@ -47,7 +47,8 @@ export type LoyaltyBalanceResponse = {
 };
 
 export type LoyaltyHoldRequest = {
-  userId: string;
+  /** The commercetools id of the cart's customer account, as in LoyaltyBalanceRequest. */
+  accountId: string;
   /** The UUID this connector minted for the redemption and writes onto the cart; the hold's idempotency key. */
   redemptionId: string;
   cartId: string;

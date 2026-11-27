@@ -54,7 +54,7 @@ export class LoyaltyClient {
    */
   public async balance(request: LoyaltyBalanceRequest): Promise<LoyaltyBalanceResponse> {
     const query = new URLSearchParams({
-      userId: request.userId,
+      accountId: request.accountId,
       currency: request.currencyCode,
     });
     if (request.cartId !== undefined && request.cartTotal !== undefined) {
