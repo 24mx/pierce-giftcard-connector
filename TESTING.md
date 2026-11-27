@@ -85,8 +85,9 @@ Every test creates its own cart and a customer with a verified e-mail (`createCa
 ## How to test against this connector (for the storefront team)
 
 **Authentication.** Every route takes `X-Session-Id`: a commercetools Checkout session whose
-`cart.cartRef.id` is the shopper's cart. The processor reads the cart id from the session and the
-customer from the cart's `customerEmail`; there is no bearer token and no enabler.
+`cart.cartRef.id` is the shopper's cart. The processor reads the cart id from the session and names
+the cart's account (`customerId`) to loyalty; a cart without `customerId` (a guest cart, even with
+`customerEmail` set) is `CustomerNotIdentified`. There is no bearer token and no enabler.
 
 **Routes** (bodies and responses are the contract package's types):
 

@@ -16,6 +16,7 @@ import { MockCustomError } from '../src/errors/mock-api.error';
 import { DenominationCartRedemption } from '../src/redemption/denomination-cart-redemption';
 import { SessionExpiryClient } from '../src/clients/session-expiry.client';
 import { CustomerAccountClient } from '../src/clients/customer-account.client';
+import { log } from '../src/libs/logger';
 import { cartCarryingRedemption, getCartOK, getCartWithCustomerEmail } from './mocks/coco';
 
 const LOYALTY_URL = 'https://loyalty.test';
@@ -350,9 +351,9 @@ describe('loyalty-redemption.service', () => {
 
     test('refuses a cart whose customer account loyalty cannot find in commercetools', async () => {
       setupConfig();
-      jest
-        .spyOn(DefaultCartService.prototype, 'getCart')
-        .mockResolvedValue(getCartWithCustomerEmail('gone@example.com'));
+      const cart = getCartWithCustomerEmail('gone@example.com');
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+      const warn = jest.spyOn(log, 'warn').mockImplementation(() => log);
       server.use(
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () =>
           HttpResponse.json({ error: 'no such account' }, { status: 404 }),
@@ -360,6 +361,8 @@ describe('loyalty-redemption.service', () => {
       );
 
       await expect(service.balance('')).rejects.toMatchObject({ code: 'CustomerNotIdentified' });
+      // A wrong loyaltyApiUrl or a proxy answering 404 looks the same to the shopper: the log tells them apart.
+      expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ accountId: cart.customerId }));
     });
 
     test('fails when the backend answers without a cap', async () => {

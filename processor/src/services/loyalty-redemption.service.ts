@@ -146,7 +146,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       }
       return this.balanceConverter.convert(result, this.cartRedemption.carriedBy(cart), result.cap);
     } catch (e) {
-      throw this.toConnectorError(e);
+      throw this.toConnectorError(e, accountId);
     }
   }
 
@@ -212,7 +212,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
     } catch (e) {
       // Nothing is on the cart yet, so an uncertain hold (timeout, 5xx) leaves at worst a hold the
       // backend's sweep releases at TTL - never a discount without a hold.
-      throw this.toConnectorError(e);
+      throw this.toConnectorError(e, accountId);
     }
     const amount = redeemAmount ?? (await this.pricedOrVoid(hold, redemptionId));
 
@@ -469,7 +469,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
    * is not a backend rejection is a service failure: the caller must fail the operation rather than
    * assume anything about the ledger.
    */
-  private toConnectorError(e: unknown): Error {
+  private toConnectorError(e: unknown, accountId?: string): Error {
     if (!(e instanceof LoyaltyApiError)) {
       return e instanceof Error ? e : new Error(String(e));
     }
@@ -482,7 +482,12 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
         });
       case 404:
         // Only balance and hold come here with a 404, and both name the account: commercetools no
-        // longer has it, so there is no one to spend the points for.
+        // longer has it, so there is no one to spend the points for. A wrong loyaltyApiUrl or a proxy
+        // answering 404 looks the same to the shopper, so it is logged.
+        log.warn('Loyalty answered 404 for the cart account; refused as CustomerNotIdentified.', {
+          accountId,
+          error: e.message,
+        });
         return this.customerNotIdentified();
       case 409:
         if (e.body?.existingRedemptionId) {
