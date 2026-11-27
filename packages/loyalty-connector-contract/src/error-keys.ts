@@ -7,6 +7,11 @@ export const LOYALTY_ERROR_KEYS = [
   'GenericError',
   /** The cart belongs to no customer account (a guest cart, or the account is gone); only a logged-in shopper can pay with points. */
   'CustomerNotIdentified',
+  /**
+   * The cart's customer account has an e-mail commercetools has not verified yet (just registered, or
+   * just changed); /redeem is refused until the shopper confirms it, /balance still answers.
+   */
+  'CustomerEmailNotVerified',
   /** The ledger cannot cover the requested amount. */
   'InsufficientFunds',
   /**

@@ -92,7 +92,7 @@ customer from the cart's `customerEmail`; there is no bearer token and no enable
 | Route | Body | 200 | Errors |
 |---|---|---|---|
 | `POST /balance` | `{code}` (any string) | `points`, `amount`, `maxPoints`, `rate`, `openRedemptionId`, `openRedemptionPoints`, `openRedemptionLocked` | `CustomerNotIdentified` |
-| `POST /redeem` | `{code, redeemAmount: {centAmount, currencyCode}}` | `{redemptionId, points, appliedAmount}` | `InsufficientFunds`, `CurrencyNotMatch`, `CartAlreadyHeld`, `AmountNotDecomposable`, `DiscountNotApplied`, `FinalizationInProgress` |
+| `POST /redeem` | `{code, redeemAmount: {centAmount, currencyCode}}` | `{redemptionId, points, appliedAmount}` | `CustomerNotIdentified`, `CustomerEmailNotVerified` (403), `InsufficientFunds`, `CurrencyNotMatch`, `CartAlreadyHeld`, `AmountNotDecomposable`, `DiscountNotApplied`, `FinalizationInProgress` |
 | `POST /finalize` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart` |
 | `POST /release` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart` (404), `FinalizationInProgress` (409) |
 
@@ -105,6 +105,7 @@ customer from the cart's `customerEmail`; there is no bearer token and no enable
 | `DiscountNotApplied` | commercetools did not take the amount off the cart; nothing was kept | show a generic failure, re-quote |
 | `InsufficientFunds`, `AmountNotDecomposable`, `CurrencyNotMatch` | the request cannot be honoured as sent | re-quote and clamp the slider |
 | `CartAlreadyHeld` | a concurrent redeem won | re-quote (the balance response reports the open redemption) |
+| `CustomerEmailNotVerified` | the account's e-mail is not verified yet (just registered or just changed); the balance still answers | ask the shopper to confirm their e-mail; keep the balance shown |
 
 **Test data on staging.** The backend exposes, behind its `X-Api-Key`:
 

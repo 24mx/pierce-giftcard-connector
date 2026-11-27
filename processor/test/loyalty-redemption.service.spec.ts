@@ -15,6 +15,7 @@ import {
 import { MockCustomError } from '../src/errors/mock-api.error';
 import { DenominationCartRedemption } from '../src/redemption/denomination-cart-redemption';
 import { SessionExpiryClient } from '../src/clients/session-expiry.client';
+import { CustomerAccountClient } from '../src/clients/customer-account.client';
 import { cartCarryingRedemption, getCartOK, getCartWithCustomerEmail } from './mocks/coco';
 
 const LOYALTY_URL = 'https://loyalty.test';
@@ -86,6 +87,24 @@ class FakeCartFields implements CartRedemptionFieldsClient {
   }
 }
 
+/**
+ * Every account a test cart names exists and has a verified e-mail, unless the test puts it in
+ * `unverified` or `gone`; `asked` records whose e-mail was checked.
+ */
+class FakeAccounts implements CustomerAccountClient {
+  public unverified = new Set<string>();
+  public gone = new Set<string>();
+  public asked: string[] = [];
+
+  async emailVerified(customerId: string): Promise<boolean | null> {
+    this.asked.push(customerId);
+    if (this.gone.has(customerId)) {
+      return null;
+    }
+    return !this.unverified.has(customerId);
+  }
+}
+
 /** The checkout session the request runs under expires at `expiry` (null: it could not be read). */
 class FakeSessions implements SessionExpiryClient {
   public expiry: string | null = '2099-01-01T10:20:45.661Z';
@@ -134,6 +153,7 @@ const holdEcho = () =>
 describe('loyalty-redemption.service', () => {
   const server = setupServer();
   let cartFields: FakeCartFields;
+  let accounts: FakeAccounts;
   let sessions: FakeSessions;
   let service: LoyaltyRedemptionService;
 
@@ -141,12 +161,14 @@ describe('loyalty-redemption.service', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     cartFields = new FakeCartFields();
+    accounts = new FakeAccounts();
     sessions = new FakeSessions();
     service = new LoyaltyRedemptionService({
       ctCartService: paymentSDK.ctCartService,
       ctPaymentService: paymentSDK.ctPaymentService,
       ctOrderService: paymentSDK.ctOrderService,
       cartRedemption: new DenominationCartRedemption(cartFields, async () => undefined),
+      accounts,
       sessions,
     });
     // The real getPaymentAmount fetches every payment on the cart from commercetools; there are none
@@ -228,6 +250,19 @@ describe('loyalty-redemption.service', () => {
       expect(url?.searchParams.get('cartTotal')).toBe('4999');
       expect(result.openRedemptionId).toBe('red-open');
       expect(result.openRedemptionPoints).toBe(1026);
+    });
+
+    test('answers an account whose e-mail is not verified without asking commercetools about it', async () => {
+      setupConfig();
+      const cart = getCartWithCustomerEmail('demo@example.com');
+      accounts.unverified.add(cart.customerId!);
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+      server.use(http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () => HttpResponse.json(balanceBody())));
+
+      const result = await service.balance('');
+
+      expect(result.amount.centAmount).toBe(2600);
+      expect(accounts.asked).toStrictEqual([]);
     });
 
     test('throws CustomerNotIdentified when the cart belongs to no customer account', async () => {
@@ -395,6 +430,64 @@ describe('loyalty-redemption.service', () => {
 
       await expect(redeem(1000)).rejects.toMatchObject({ code: 'CustomerNotIdentified' });
       expect(cartFields.writes).toStrictEqual([]);
+    });
+
+    /**
+     * Accounts link to a person by e-mail, and loyalty does not verify the address yet: an account
+     * registered on, or changed to, someone else's e-mail would spend that person's points. commercetools
+     * marks such an e-mail unverified until its token is confirmed, so the hold waits for that.
+     */
+    test('refuses a hold for an account whose e-mail is not verified, releasing and holding nothing', async () => {
+      setupConfig();
+      const carrying = cartCarryingRedemption('demo@example.com', 'red-old', ['D1024'], 3975);
+      accounts.unverified.add(carrying.customerId!);
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(carrying);
+      const calls: string[] = [];
+      server.use(
+        http.post(`${LOYALTY_URL}/loyalty/redemption/release`, () => {
+          calls.push('release');
+          return HttpResponse.json({ redemptionId: 'red-old', outcome: 'VOIDED', balance: 2600 });
+        }),
+        http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, () => {
+          calls.push('hold');
+          return HttpResponse.json({});
+        }),
+      );
+
+      const refusal = redeem(1000);
+
+      await expect(refusal).rejects.toMatchObject({ code: 'CustomerEmailNotVerified', httpErrorStatus: 403 });
+      expect(calls).toStrictEqual([]);
+      expect(cartFields.writes).toStrictEqual([]);
+      expect(cartFields.clears).toBe(0);
+    });
+
+    test('asks commercetools whether the e-mail of the cart account is verified before the hold', async () => {
+      setupConfig();
+      const cart = getCartWithCustomerEmail('demo@example.com');
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+      server.use(holdEcho());
+
+      await redeem(1000);
+
+      expect(accounts.asked).toStrictEqual([cart.customerId]);
+    });
+
+    test('refuses a hold for an account commercetools no longer has, holding nothing', async () => {
+      setupConfig();
+      const cart = getCartWithCustomerEmail('gone@example.com');
+      accounts.gone.add(cart.customerId!);
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+      let held = false;
+      server.use(
+        http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, () => {
+          held = true;
+          return HttpResponse.json({});
+        }),
+      );
+
+      await expect(redeem(1000)).rejects.toMatchObject({ code: 'CustomerNotIdentified' });
+      expect(held).toBe(false);
     });
 
     test('holds first, then writes the denominations, and reports the applied amount', async () => {

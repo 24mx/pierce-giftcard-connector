@@ -71,6 +71,7 @@ describe('loyalty-redemption.service on any cart representation', () => {
       ctPaymentService: paymentSDK.ctPaymentService,
       ctOrderService: paymentSDK.ctOrderService,
       cartRedemption: representation,
+      accounts: { emailVerified: async () => true },
       sessions: { expiryOf: async () => null },
     });
     jest.spyOn(Config, 'getConfig').mockReturnValue({

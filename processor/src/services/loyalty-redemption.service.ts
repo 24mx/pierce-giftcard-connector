@@ -37,6 +37,7 @@ import { MockCustomError } from '../errors/mock-api.error';
 import { BalanceConverter } from './converters/balance-converter';
 import { CartRedemption } from '../redemption/cart-redemption';
 import { SessionExpiryClient } from '../clients/session-expiry.client';
+import { CustomerAccountClient } from '../clients/customer-account.client';
 import packageJSON from '../../package.json';
 import { log } from '../libs/logger';
 
@@ -45,6 +46,7 @@ export type LoyaltyRedemptionServiceOptions = {
   ctPaymentService: CommercetoolsPaymentService;
   ctOrderService: CommercetoolsOrderService;
   cartRedemption: CartRedemption;
+  accounts: CustomerAccountClient;
   sessions: SessionExpiryClient;
 };
 
@@ -61,12 +63,14 @@ export type LoyaltyRedemptionServiceOptions = {
  */
 export class LoyaltyRedemptionService extends AbstractGiftCardService {
   private readonly cartRedemption: CartRedemption;
+  private readonly accounts: CustomerAccountClient;
   private readonly sessions: SessionExpiryClient;
   private readonly balanceConverter = new BalanceConverter();
 
   constructor(opts: LoyaltyRedemptionServiceOptions) {
     super(opts.ctCartService, opts.ctPaymentService, opts.ctOrderService);
     this.cartRedemption = opts.cartRedemption;
+    this.accounts = opts.accounts;
     this.sessions = opts.sessions;
   }
 
@@ -76,7 +80,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       log: appLogger,
       checks: [
         healthCheckCommercetoolsPermissions({
-          // manage_orders covers the cart updates, view_customers the points owner's account; the
+          // manage_orders covers the cart updates, view_customers whether the points owner's e-mail is verified; the
           // payment-intents route keeps its own scopes.
           requiredPermissions: [
             'manage_orders',
@@ -172,6 +176,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       this.cartRedemption.assertCurrency(cart.totalPrice.currencyCode);
     }
     const accountId = this.getLoyaltyAccountId(cart);
+    await this.assertEmailVerified(accountId);
 
     // A previous redeem on this cart is replaced, never stacked: the backend allows one open hold per
     // cart, and the field can only hold one redemption anyway. The backend releases it (discount off
@@ -365,6 +370,27 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       throw this.customerNotIdentified();
     }
     return cart.customerId;
+  }
+
+  /**
+   * Points are spent only by an account whose e-mail commercetools has verified: loyalty finds the
+   * person by that e-mail and does not verify it itself yet (TASK-527), so an unconfirmed address could
+   * be someone else's. Asked before anything is released or held. The balance stays readable. An e-mail
+   * changed between this read and the hold is not seen: a window of one request, closed only by
+   * loyalty's own rule.
+   */
+  private async assertEmailVerified(accountId: string): Promise<void> {
+    const verified = await this.accounts.emailVerified(accountId);
+    if (verified === null) {
+      throw this.customerNotIdentified();
+    }
+    if (!verified) {
+      throw new MockCustomError({
+        message: 'the e-mail of the customer account is not verified, its loyalty points cannot be spent yet',
+        code: 403,
+        key: 'CustomerEmailNotVerified',
+      });
+    }
   }
 
   private customerNotIdentified(): MockCustomError {
