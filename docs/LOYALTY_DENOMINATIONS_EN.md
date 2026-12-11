@@ -31,25 +31,27 @@ commercetools then applies all five matching `CartDiscount`s simultaneously (`st
 
 ## 3. How many buckets a currency needs
 
-Because `D1` always means "1 raw minor unit," a currency worth less per minor unit than EUR needs **more** buckets to reach the same real, EUR-equivalent ceiling. Using EUR's own 18-bucket reach (`2^18 − 1 = 262,143` cents = **€2,621.43**) as the target every currency should match:
+Because `D1` always means "1 raw minor unit," a currency worth less per minor unit than EUR needs **more** buckets to reach the same real, EUR-equivalent ceiling. The ceiling every store must reach is the loyalty backend's per-order redemption cap, **€5,000** (`loyalty.redemption.max-eur-per-order` in pierce-loyalty): the backend offers points up to that cap, so a store whose levels fall short would be offered an amount that redeem then refuses as `AmountNotDecomposable`. The backend converts at its live FX rate, so every currency other than EUR gets **20% FX headroom** on top (the levels must still cover the cap after the currency weakens by that much); EUR converts at exactly 1 and needs none. Minor units needed = `⌈5000 × rate × headroom × 100⌉`:
 
-| Currency | rateToEur (local units per €1) | Minor units needed for €2,621.43 | Levels required | Max reach at that level count |
+| Currency | Local units per €1 | Minor units needed (cap + headroom) | Levels required | Max reach at that level count |
 |---|---:|---:|---:|---|
-| EUR | 1.00 | 262,143 | **18** | €2,621.43 |
-| USD | 1.00 | 262,143 | **18** | $2,621.43 |
-| GBP | 0.85 | 222,822 | **18** | £2,621.43 |
-| CHF | 0.96 | 251,658 | **18** | 2,621.43 CHF |
-| RON | 4.97 | 1,303,051 | **21** | 20,971.51 RON |
-| PLN | 4.25 | 1,114,108 | **21** | 20,971.51 PLN |
-| DKK | 7.46 | 1,955,587 | **21** | 20,971.51 DKK |
-| SEK | 11.50 | 3,014,645 | **22** | 41,943.03 SEK |
-| NOK | 11.80 | 3,093,288 | **22** | 41,943.03 NOK |
-| CZK | 25.30 | 6,632,219 | **23** | 83,886.07 CZK |
-| HUF | 390.00 | 102,235,770 | **27** | 1,342,177.27 HUF |
+| EUR | 1.00 | 500,000 | **19** | €5,242.87 |
+| USD | 1.00 | 600,000 | **20** | $10,485.75 |
+| GBP | 0.85 | 510,000 | **19** | £5,242.87 |
+| CHF | 0.96 | 576,000 | **20** | 10,485.75 CHF |
+| RON | 4.97 | 2,982,000 | **22** | 41,943.03 RON |
+| PLN | 4.25 | 2,550,000 | **22** | 41,943.03 PLN |
+| DKK | 7.46 | 4,476,000 | **23** | 83,886.07 DKK |
+| SEK | 11.50 | 6,900,000 | **23** | 83,886.07 SEK |
+| NOK | 11.80 | 7,080,000 | **23** | 83,886.07 NOK |
+| CZK | 25.30 | 15,180,000 | **24** | 167,772.15 CZK |
+| HUF | 390.00 | 234,000,000 | **28** | 2,684,354.55 HUF |
 
-Rates are the ones seeded in pierce-loyalty's `FX_RATE` table (`catalog/src/main/resources/db/migration/V1__schema.sql`). HUF's row assumes `fractionDigits: 2` — confirmed live against a real HUF price already in the commercetools project, even though fillér coins have not circulated in decades. If HUF were configured with `fractionDigits: 0` instead, it would need only 20 levels, not 27 — this is a live, per-project fact to check before provisioning a new currency, not something to assume from the ISO 4217 table.
+The three stores provisioned today are `lu` (EUR, 19 levels), `ro` (RON, 22) and `se` (SEK, 23): the default `LOYALTY_DISCOUNT_STORES=lu:EUR:19,ro:RON:22,se:SEK:23` (`processor/src/config/config.ts`, `connect.yaml`). The guard is `processor/test/config/denomination-capacity.spec.ts`: it fails the build when a default store's levels cannot reach the cap plus headroom in its currency. It keeps its own reference rates (as of 2026-10, e.g. SEK 11.0); they give the same level counts as this table.
 
-Levels needed always round up to `⌈log2(minor_units_needed + 1)⌉`; a currency's binary reach jumps in powers of two (e.g. RON's 21 levels reach 20,971.51 RON, far more than the €2,621 target — the "waste" is unavoidable rounding up to the next whole level, not a design choice).
+Rates are the ones seeded in pierce-loyalty's `FX_RATE` table (`database/src/main/resources/db/migration/V1__schema.sql`). The seed stores EUR per one local unit (`SEK → EUR 0.086957`), so the column above is `1 / RATE` (1 / 0.086957 = 11.50). HUF's row assumes `fractionDigits: 2` — confirmed live against a real HUF price already in the commercetools project, even though fillér coins have not circulated in decades. If HUF were configured with `fractionDigits: 0` instead, it would need only 22 levels (2,340,000 units), not 28 — this is a live, per-project fact to check before provisioning a new currency, not something to assume from the ISO 4217 table.
+
+Levels needed always round up to `⌈log2(minor_units_needed + 1)⌉`; a currency's binary reach jumps in powers of two (e.g. RON's 22 levels reach 41,943.03 RON, about €8,400 at 4.97, far more than the €5,000 cap — the "waste" is unavoidable rounding up to the next whole level, not a design choice).
 
 **Why per-Store, not one shared multi-currency set:** a live check against `pierce-prod` found 90 of the project's 91 active automatic discounts already global (project-wide), leaving ~10 of the documented 100-discount cap. A shared global set covering many currencies would compete for that same, nearly-exhausted budget. Each commercetools Store has its own independent 100-cap, so provisioning each store's denominations scoped to that store avoids the problem entirely, and lets each store carry exactly the level count its own currency needs.
 
