@@ -95,7 +95,7 @@ the cart's account (`customerId`) to loyalty; a cart without `customerId` (a gue
 |---|---|---|---|
 | `POST /balance` | `{code}` (any string) | `points`, `amount`, `maxPoints`, `rate`, `openRedemptionId`, `openRedemptionPoints`, `openRedemptionLocked` | `CustomerNotIdentified` |
 | `POST /redeem` | `{code, redeemAmount: {centAmount, currencyCode}}` | `{redemptionId, points, appliedAmount}` | `CustomerNotIdentified`, `CustomerEmailNotVerified` (403), `InsufficientFunds`, `CurrencyNotMatch`, `CartAlreadyHeld`, `AmountNotDecomposable`, `DiscountNotApplied`, `FinalizationInProgress` |
-| `POST /finalize` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart` |
+| `POST /finalize` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart`, `FinalizationInProgress` (409), `CardFloorBreached` (409) |
 | `POST /release` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart` (404), `FinalizationInProgress` (409) |
 
 **What the widget should do with each error key**
@@ -104,6 +104,7 @@ the cart's account (`customerId`) to loyalty; a cart without `customerId` (a gue
 |---|---|---|
 | `RedemptionNotOnCart` | the cart no longer carries this redemption (another tab removed it, or it was never applied) | drop the "applied" state, re-quote |
 | `FinalizationInProgress` | a checkout submission locked the hold; the lock expires on its own (staging: 30 s) | show "locked", disable remove; today the widget re-quotes only on page load, so a browser test reloads after the lock |
+| `CardFloorBreached` | `/finalize` only: the cart changed since the points were applied (a line removed, a voucher added) and they would now leave less than EUR 1 to pay by card; the hold stays open and unlocked | stop the payment, tell the shopper the cart changed and ask them to apply points again (a new `/redeem` replaces the hold) |
 | `DiscountNotApplied` | commercetools did not take the amount off the cart; nothing was kept | show a generic failure, re-quote |
 | `InsufficientFunds`, `AmountNotDecomposable`, `CurrencyNotMatch` | the request cannot be honoured as sent | re-quote and clamp the slider |
 | `CartAlreadyHeld` | a concurrent redeem won | re-quote (the balance response reports the open redemption) |

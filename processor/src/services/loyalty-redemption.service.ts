@@ -277,15 +277,25 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
   /**
    * Called by the storefront right before it submits the checkout's final payment, so a second tab
    * cannot void-and-recreate this reservation while a card leg elsewhere may already have read its
-   * amount (see the loyalty backend's RedemptionHoldService#lockForFinalization). A 409 means a
-   * genuine competing finalize attempt is in flight and must fail the checkout; anything else is
-   * logged and swallowed - the reservation itself still stands or has already resolved on its own.
+   * amount (see the loyalty backend's RedemptionHoldService#lockForFinalization). A 409 fails the
+   * checkout: with the backend's refusal code redemption.card_floor_breached the cart shrank since
+   * the points were applied and they would leave less than EUR 1 for the card (CardFloorBreached,
+   * the shopper applies points again); any other 409 is a competing finalize or release in flight
+   * (FinalizationInProgress). Anything else is logged and swallowed - the reservation itself still
+   * stands or has already resolved on its own.
    */
   async finalize(opts: { data: FinalizeRequestDTO }): Promise<FinalizeResponseDTO> {
     try {
       await LoyaltyAPI().lock({ redemptionId: opts.data.redemptionId });
     } catch (e) {
       if (e instanceof LoyaltyApiError && e.status === 409) {
+        if (e.body?.reason === 'redemption.card_floor_breached') {
+          throw new MockCustomError({
+            message: `the cart changed since the points of reservation ${opts.data.redemptionId} were applied: less than EUR 1 would be left for the card, apply points again`,
+            code: 409,
+            key: 'CardFloorBreached',
+          });
+        }
         throw new MockCustomError({
           message: 'this reservation is already being finalized elsewhere',
           code: 409,

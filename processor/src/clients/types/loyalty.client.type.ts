@@ -108,8 +108,13 @@ export type LoyaltyLockRequest = {
 /** Error body returned by the loyalty backend for every non-2xx response. */
 export type LoyaltyErrorResponse = {
   error?: string;
+  /**
+   * The backend's refusal code (e.g. `redemption.card_floor_breached`), on every refusal it answers
+   * with; a code never changes, so a client branches on it and not on the status alone.
+   */
+  reason?: string;
   /** Present only on the /hold 409 for "this cart already has a different open reservation". */
   existingRedemptionId?: string;
-  /** Present only on the /lock, /void or /release 409 for "this reservation is locked for final submission". */
+  /** Present only on the /void or /release 409 for "this reservation is locked for final submission". */
   lockedUntil?: string;
 };

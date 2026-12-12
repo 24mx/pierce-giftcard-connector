@@ -34,6 +34,12 @@ export const LOYALTY_ERROR_KEYS = [
   'RedemptionNotOnCart',
   /** A checkout submission locked the hold; the lock expires on its own. */
   'FinalizationInProgress',
+  /**
+   * /finalize only: the cart changed since the points were applied and they would now leave less than
+   * EUR 1 to pay by card. The hold stays open and unlocked; the storefront stops the payment and asks
+   * the shopper to apply points again.
+   */
+  'CardFloorBreached',
   /** /redeem named both redeemAmount and redeemPoints; exactly one is allowed. */
   'InvalidRedeemRequest',
 ] as const;

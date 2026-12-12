@@ -1132,6 +1132,24 @@ describe('loyalty-redemption.service', () => {
       );
       await expect(service.finalize({ data: { redemptionId: 'red-1' } })).resolves.toStrictEqual({ result: 'Success' });
     });
+
+    // The card floor fails the checkout with its own key; any other 409 refusal stays FinalizationInProgress.
+    test.each([
+      ['redemption.card_floor_breached', 'CardFloorBreached'],
+      ['redemption.being_released', 'FinalizationInProgress'],
+    ])('a 409 refusal %s fails the checkout with %s', async (reason, key) => {
+      setupConfig();
+      server.use(
+        http.post(`${LOYALTY_URL}/loyalty/redemption/lock`, () =>
+          HttpResponse.json({ message: 'refused', reason }, { status: 409 }),
+        ),
+      );
+
+      await expect(service.finalize({ data: { redemptionId: 'red-1' } })).rejects.toMatchObject({
+        code: key,
+        httpErrorStatus: 409,
+      });
+    });
   });
 
   describe('payment-intents operations', () => {
