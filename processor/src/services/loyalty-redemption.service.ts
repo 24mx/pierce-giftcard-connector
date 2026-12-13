@@ -119,20 +119,19 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
 
   /**
    * The `code` field is ignored: the loyalty account is the cart customer and the currency is the
-   * cart's. The cap is measured against the cart's UNDISCOUNTED total, adding back the redemption the
-   * cart may already carry, so a shopper changing their mind sees the full range again.
+   * cart's. The connector only names the cart: the backend reads it in commercetools and measures the
+   * cap against its undiscounted total itself, adding back the redemption the cart may already carry,
+   * so a shopper changing their mind sees the full range again. No total is computed here - a cart
+   * whose points discount commercetools capped at its total owes 0, and still gets its quote.
    */
   async balance(_code: string): Promise<BalanceResponseSchemaDTO> {
     const cart = await this.ctCartService.getCart({ id: getCartIdFromContext() });
     const accountId = this.getLoyaltyAccountId(cart);
-    const stillOwed = await this.ctCartService.getPaymentAmount({ cart });
-    const undiscounted = stillOwed.centAmount + this.cartRedemption.amountOn(cart);
     try {
       const result = await LoyaltyAPI().balance({
         accountId,
-        currencyCode: stillOwed.currencyCode,
+        currencyCode: cart.totalPrice.currencyCode,
         cartId: cart.id,
-        cartTotal: undiscounted,
         sessionExpiresAt: await this.currentSessionExpiry(),
       });
       if (!result.cap) {
@@ -181,7 +180,7 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
     // A previous redeem on this cart is replaced, never stacked: the backend allows one open hold per
     // cart, and the field can only hold one redemption anyway. The backend releases it (discount off
     // the cart first, points back only then; a lock aborts before anything moved), and the cart is
-    // read again so the floor below is measured undiscounted.
+    // read again, so the amount applied below is measured on the cart without the old discount.
     const carried = this.cartRedemption.carriedBy(cart);
     if (carried) {
       try {
@@ -197,16 +196,18 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       cart = await this.ctCartService.getCart({ id: cart.id });
     }
 
-    const stillOwed = await this.ctCartService.getPaymentAmount({ cart });
     const redemptionId = randomUUID();
     let hold: LoyaltyHoldResponse;
     try {
+      // No cart total goes with the hold: the backend measures the EUR 1 card floor against the cart it
+      // reads in commercetools.
       hold = await LoyaltyAPI().hold({
         accountId,
         redemptionId,
         cartId: cart.id,
-        ...(redeemAmount ? { amount: redeemAmount } : { points: redeemPoints, currencyCode: stillOwed.currencyCode }),
-        cartTotal: { centAmount: stillOwed.centAmount, currencyCode: stillOwed.currencyCode },
+        ...(redeemAmount
+          ? { amount: redeemAmount }
+          : { points: redeemPoints, currencyCode: cart.totalPrice.currencyCode }),
         sessionExpiresAt: await this.currentSessionExpiry(),
       });
     } catch (e) {

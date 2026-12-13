@@ -41,10 +41,8 @@ describe('loyalty.client', () => {
 
       expect(receivedUrl?.searchParams.get('accountId')).toStrictEqual('account-1');
       expect(receivedUrl?.searchParams.get('currency')).toStrictEqual('EUR');
-      // Naming no cart leaves both cart parameters off the wire entirely: the backend answers a
-      // partial pair with a 400, and reads their absence as "no cap wanted".
+      // Naming no cart leaves it off the wire: the backend reads its absence as "no cap wanted".
       expect(receivedUrl?.searchParams.has('cartId')).toBe(false);
-      expect(receivedUrl?.searchParams.has('cartTotal')).toBe(false);
       expect(result).toStrictEqual({
         points: 2600,
         amount: { centAmount: 2600, currencyCode: 'EUR' },
@@ -52,7 +50,7 @@ describe('loyalty.client', () => {
       });
     });
 
-    test('names the cart when one is given, so the answer carries its cap', async () => {
+    test('names the cart alone when one is given, so the answer carries its cap', async () => {
       let receivedUrl: URL | undefined;
       mockServer.use(
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
@@ -70,11 +68,10 @@ describe('loyalty.client', () => {
         accountId: 'account-1',
         currencyCode: 'SEK',
         cartId: 'cart-1',
-        cartTotal: 5175,
       });
 
       expect(receivedUrl?.searchParams.get('cartId')).toStrictEqual('cart-1');
-      expect(receivedUrl?.searchParams.get('cartTotal')).toStrictEqual('5175');
+      expect(receivedUrl?.searchParams.has('cartTotal')).toBe(false);
       expect(receivedUrl?.searchParams.get('currency')).toStrictEqual('SEK');
       expect(result.cap).toStrictEqual({ maxPoints: 350, maxCents: 4024 });
     });
@@ -222,17 +219,13 @@ describe('loyalty.client', () => {
         redemptionId: 'redemption-1',
         cartId: 'cart-1',
         amount: { centAmount: 2400, currencyCode: 'EUR' },
-        cartTotal: { centAmount: 4499, currencyCode: 'EUR' },
       });
 
-      // cartTotal travels with every hold: the backend measures the EUR 1 card floor against it, so
-      // the rule lives in the ledger rather than only in this connector's arithmetic.
       expect(receivedBody).toStrictEqual({
         accountId: 'account-1',
         redemptionId: 'redemption-1',
         cartId: 'cart-1',
         amount: { centAmount: 2400, currencyCode: 'EUR' },
-        cartTotal: { centAmount: 4499, currencyCode: 'EUR' },
       });
       expect(result).toStrictEqual({ redemptionId: 'redemption-1', points: 2400, balance: 200 });
     });

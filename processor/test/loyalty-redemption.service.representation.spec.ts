@@ -15,11 +15,11 @@ const LOYALTY_URL = 'https://loyalty.test';
 
 /**
  * A cart representation with no denominations, no custom fields and no commercetools behind it: it
- * remembers per cart which redemption it carries and how much it takes off. The service must work on
+ * remembers per cart which redemption it carries. The service must work on
  * it unchanged - that is what keeps the commercetools representation replaceable.
  */
 class FakeCartRedemption implements CartRedemption {
-  public carried = new Map<string, { redemptionId: string; cents: number }>();
+  public carried = new Map<string, string>();
   public applies: { redemptionId: string; amount: AmountSchemaDTO }[] = [];
   public clears: string[] = [];
   /** What the platform takes off on the next apply; the requested amount when unset. */
@@ -27,11 +27,7 @@ class FakeCartRedemption implements CartRedemption {
   public refuseAmountsAbove = Number.MAX_SAFE_INTEGER;
 
   carriedBy(cart: Cart): string | null {
-    return this.carried.get(cart.id)?.redemptionId ?? null;
-  }
-
-  amountOn(cart: Cart): number {
-    return this.carried.get(cart.id)?.cents ?? 0;
+    return this.carried.get(cart.id) ?? null;
   }
 
   assertCurrency(): void {}
@@ -45,7 +41,7 @@ class FakeCartRedemption implements CartRedemption {
   async apply(cart: Cart, redemptionId: string, amount: AmountSchemaDTO): Promise<number> {
     this.applies.push({ redemptionId, amount });
     const applied = this.nextApplied ?? amount.centAmount;
-    this.carried.set(cart.id, { redemptionId, cents: applied });
+    this.carried.set(cart.id, redemptionId);
     return applied;
   }
 
@@ -81,11 +77,6 @@ describe('loyalty-redemption.service on any cart representation', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
     jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
-    jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockImplementation(async ({ cart: c }) => ({
-      centAmount: c.totalPrice.centAmount - representation.amountOn(c),
-      currencyCode: c.totalPrice.currencyCode,
-      fractionDigits: 2,
-    }));
   });
   afterEach(() => {
     server.resetHandlers();
@@ -108,8 +99,8 @@ describe('loyalty-redemption.service on any cart representation', () => {
     }),
   ];
 
-  test('measures the cap against the total before the redemption the cart already carries', async () => {
-    representation.carried.set(cart.id, { redemptionId: 'red-open', cents: 1000 });
+  test('names the cart for the cap and reports the redemption the representation says it carries', async () => {
+    representation.carried.set(cart.id, 'red-open');
     let url: URL | undefined;
     server.use(
       http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
@@ -127,7 +118,9 @@ describe('loyalty-redemption.service on any cart representation', () => {
 
     const result = await service.balance('');
 
-    expect(url?.searchParams.get('cartTotal')).toBe(String(cart.totalPrice.centAmount));
+    // The backend measures the cap against the cart it reads itself; the representation adds no total.
+    expect(url?.searchParams.get('cartId')).toBe(cart.id);
+    expect(url?.searchParams.has('cartTotal')).toBe(false);
     expect(result.openRedemptionId).toBe('red-open');
   });
 
@@ -161,7 +154,7 @@ describe('loyalty-redemption.service on any cart representation', () => {
   });
 
   test('takes the redemption off the cart itself when the backend holds nothing for it', async () => {
-    representation.carried.set(cart.id, { redemptionId: 'red-1', cents: 1000 });
+    representation.carried.set(cart.id, 'red-1');
     server.use(
       http.post(`${LOYALTY_URL}/loyalty/redemption/release`, () =>
         HttpResponse.json({ message: 'no such hold' }, { status: 404 }),

@@ -57,9 +57,8 @@ export class LoyaltyClient {
       accountId: request.accountId,
       currency: request.currencyCode,
     });
-    if (request.cartId !== undefined && request.cartTotal !== undefined) {
+    if (request.cartId !== undefined) {
       query.set('cartId', request.cartId);
-      query.set('cartTotal', String(request.cartTotal));
     }
     if (request.sessionExpiresAt !== undefined) {
       query.set('sessionExpiresAt', request.sessionExpiresAt);

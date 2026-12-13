@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, tes
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { Cart } from '@commercetools/platform-sdk';
+import { ErrorInvalidOperation } from '@commercetools/connect-payments-sdk';
 import { DefaultCartService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-cart.service';
 import * as StatusHandler from '@commercetools/connect-payments-sdk/dist/api/handlers/status.handler';
 import { paymentSDK } from '../src/payment-sdk';
@@ -172,13 +173,19 @@ describe('loyalty-redemption.service', () => {
       accounts,
       sessions,
     });
-    // The real getPaymentAmount fetches every payment on the cart from commercetools; there are none
-    // in this model, so "still owed" is simply the cart's own total.
-    jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockImplementation(async ({ cart }) => ({
-      centAmount: cart.totalPrice.centAmount,
-      currencyCode: cart.totalPrice.currencyCode,
-      fractionDigits: 2,
-    }));
+    // The service asks commercetools for no "still owed" figure any more (the backend measures the cart
+    // itself). Modelled as the SDK behaves, so a call that comes back fails here as it would in production:
+    // the real getPaymentAmount refuses a cart that owes nothing (paid 0 >= total 0) as already paid in full.
+    jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockImplementation(async ({ cart }) => {
+      if (cart.totalPrice.centAmount <= 0) {
+        throw new ErrorInvalidOperation('The cart has already been paid in full');
+      }
+      return {
+        centAmount: cart.totalPrice.centAmount,
+        currencyCode: cart.totalPrice.currencyCode,
+        fractionDigits: 2,
+      };
+    });
   });
   afterEach(() => {
     server.resetHandlers();
@@ -219,7 +226,6 @@ describe('loyalty-redemption.service', () => {
       expect(url?.searchParams.has('userId')).toBe(false);
       expect(url?.searchParams.get('currency')).toBe('EUR');
       expect(url?.searchParams.get('cartId')).toBe(cart.id);
-      expect(url?.searchParams.get('cartTotal')).toBe('4999');
       expect(result).toStrictEqual({
         status: { state: 'Valid' },
         amount: { centAmount: 2600, currencyCode: 'EUR' },
@@ -232,25 +238,29 @@ describe('loyalty-redemption.service', () => {
       });
     });
 
-    test('reports the redemption the cart already carries and measures the cap against the undiscounted total', async () => {
+    /**
+     * commercetools caps the points discount at the cart's total, so a cart carrying a redemption can total 0.
+     * The quote still owes the shopper a cap (the backend measures the cart itself): the connector names the
+     * cart and computes no total of its own, which the SDK's "still owed" would refuse as paid in full.
+     */
+    test('quotes a cart whose capped total is 0, naming the cart and sending no total of its own', async () => {
       setupConfig();
-      // 4999 cart already discounted by D1024+D2 = 1026 -> commercetools shows 3973.
-      jest
-        .spyOn(DefaultCartService.prototype, 'getCart')
-        .mockResolvedValue(cartCarryingRedemption('demo@example.com', 'red-open', ['D1024', 'D2'], 3973));
+      const cart = cartCarryingRedemption('demo@example.com', 'red-capped', ['D4096'], 0);
+      jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
       let url: URL | undefined;
       server.use(
         http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, ({ request }) => {
           url = new URL(request.url);
-          return HttpResponse.json(balanceBody({ openHoldPoints: 1026 }));
+          return HttpResponse.json(balanceBody({ openHoldPoints: 4096 }));
         }),
       );
 
       const result = await service.balance('');
 
-      expect(url?.searchParams.get('cartTotal')).toBe('4999');
-      expect(result.openRedemptionId).toBe('red-open');
-      expect(result.openRedemptionPoints).toBe(1026);
+      expect(url?.searchParams.get('cartId')).toBe(cart.id);
+      expect(url?.searchParams.get('currency')).toBe('EUR');
+      expect(url?.searchParams.has('cartTotal')).toBe(false);
+      expect(result).toMatchObject({ openRedemptionId: 'red-capped', openRedemptionPoints: 4096, maxPoints: 2600 });
     });
 
     test('answers an account whose e-mail is not verified without asking commercetools about it', async () => {
@@ -519,8 +529,9 @@ describe('loyalty-redemption.service', () => {
         accountId: cart.customerId,
         cartId: cart.id,
         amount: { centAmount: 1234, currencyCode: 'EUR' },
-        cartTotal: { centAmount: 4999, currencyCode: 'EUR' },
       });
+      // The backend measures the card floor against the cart it reads itself: no total goes with the hold.
+      expect(holdBody).not.toHaveProperty('cartTotal');
       expect(typeof holdBody.redemptionId).toBe('string');
       expect(cartFields.writes).toStrictEqual([
         { redemptionId: holdBody.redemptionId, denominations: ['D1024', 'D128', 'D64', 'D16', 'D2'] },
@@ -533,7 +544,7 @@ describe('loyalty-redemption.service', () => {
       });
     });
 
-    test('measures the floor and the applied amount on the taxed gross, not on the net total', async () => {
+    test('measures the applied amount on the taxed gross, not on the net total', async () => {
       setupConfig();
       // A project with net prices: totalPrice is the net, taxedPrice.totalGross is what the shopper pays.
       const cart = getCartWithCustomerEmail('demo@example.com', {
@@ -545,11 +556,6 @@ describe('loyalty-redemption.service', () => {
         },
       });
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
-      jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockImplementation(async ({ cart: c }) => ({
-        centAmount: c.taxedPrice!.totalGross.centAmount,
-        currencyCode: c.taxedPrice!.totalGross.currencyCode,
-        fractionDigits: 2,
-      }));
       let holdBody: Record<string, unknown> = {};
       server.use(
         http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, async ({ request }) => {
@@ -562,7 +568,6 @@ describe('loyalty-redemption.service', () => {
 
       const result = await redeem(2400);
 
-      expect(holdBody).toMatchObject({ cartTotal: { centAmount: 4999, currencyCode: 'EUR' } });
       expect(result).toMatchObject({ result: 'Success', appliedAmount: { centAmount: 2400, currencyCode: 'EUR' } });
     });
 
@@ -641,8 +646,6 @@ describe('loyalty-redemption.service', () => {
 
       expect(calls).toStrictEqual(['release:red-old', 'hold']);
       expect(cartFields.clears).toBe(0);
-      // The floor is measured against the cart with the OLD discount taken off again.
-      expect(holdBody.cartTotal).toStrictEqual({ centAmount: 4999, currencyCode: 'EUR' });
       expect(holdBody.redemptionId).not.toBe('red-old');
     });
 
@@ -677,7 +680,6 @@ describe('loyalty-redemption.service', () => {
 
       expect(calls).toStrictEqual(['release', 'hold']);
       expect(cartFields.clears).toBe(1);
-      expect(holdBody.cartTotal).toStrictEqual({ centAmount: 4999, currencyCode: 'EUR' });
     });
 
     test('aborts when the redemption already on the cart is locked for finalization', async () => {
@@ -761,11 +763,6 @@ describe('loyalty-redemption.service', () => {
         totalPrice: { type: 'centPrecision', currencyCode: 'RON', centAmount: 2000000, fractionDigits: 2 },
       });
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
-      jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockResolvedValue({
-        centAmount: 2000000,
-        currencyCode: 'RON',
-        fractionDigits: 2,
-      });
       let holdBody: Record<string, unknown> = {};
       server.use(
         http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, async ({ request }) => {
@@ -873,11 +870,6 @@ describe('loyalty-redemption.service', () => {
         totalPrice: { type: 'centPrecision', currencyCode: 'GBP', centAmount: 4999, fractionDigits: 2 },
       });
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
-      jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockResolvedValue({
-        centAmount: 4999,
-        currencyCode: 'GBP',
-        fractionDigits: 2,
-      });
       const bodies: Record<string, unknown>[] = [];
       // 0.85 GBP per EUR, rounded down: 7 points are 5 pence.
       server.use(pointsHold((points) => Math.floor(points * 0.85), bodies));
@@ -890,7 +882,6 @@ describe('loyalty-redemption.service', () => {
         cartId: cart.id,
         points: 7,
         currencyCode: 'GBP',
-        cartTotal: { centAmount: 4999, currencyCode: 'GBP' },
       });
       expect(bodies[0]).not.toHaveProperty('amount');
       expect(cartFields.writes).toStrictEqual([{ redemptionId: bodies[0].redemptionId, denominations: ['D4', 'D1'] }]);
@@ -924,11 +915,6 @@ describe('loyalty-redemption.service', () => {
         totalPrice: { type: 'centPrecision', currencyCode: 'PLN', centAmount: 100000, fractionDigits: 2 },
       });
       jest.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
-      jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockResolvedValue({
-        centAmount: 100000,
-        currencyCode: 'PLN',
-        fractionDigits: 2,
-      });
       const bodies: Record<string, unknown>[] = [];
       server.use(pointsHold((points) => points, bodies));
 

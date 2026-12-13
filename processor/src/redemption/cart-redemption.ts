@@ -16,9 +16,6 @@ export interface CartRedemption {
   /** The redemption the cart carries, or null when it carries none. */
   carriedBy(cart: Cart): string | null;
 
-  /** What the redemption already on the cart takes off it, in the cart's minor units; 0 when none. */
-  amountOn(cart: Cart): number;
-
   /** Refuses (CurrencyNotMatch) a currency this representation cannot put any redemption on. */
   assertCurrency(currencyCode: string): void;
 

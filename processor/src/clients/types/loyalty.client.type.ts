@@ -8,12 +8,10 @@ export type LoyaltyBalanceRequest = {
   accountId: string;
   currencyCode: string;
   /**
-   * Naming a cart additionally asks what that cart would accept. Both or neither: the backend
-   * answers half a pair with a 400 rather than guessing which half was meant.
+   * Naming a cart additionally asks what that cart would accept. The backend reads the cart in
+   * commercetools and measures the cap against it, so no total travels with the id.
    */
   cartId?: string;
-  /** The cart's total, in minor units of `currencyCode` — the ceiling the cap is measured against. */
-  cartTotal?: number;
   /** When the checkout session this quote runs under expires; recorded on the cart's open hold. */
   sessionExpiresAt?: string;
 };
@@ -57,12 +55,6 @@ export type LoyaltyHoldRequest = {
   /** Exactly these points, priced by the backend in `currencyCode` (returned as the response's `amount`). */
   points?: number;
   currencyCode?: string;
-  /**
-   * The cart total this reservation is measured against. The backend keeps EUR 1 of every order
-   * payable by a non-points method and enforces that floor itself, so the rule no longer depends on
-   * this connector's arithmetic being right.
-   */
-  cartTotal: LoyaltyAmount;
   /** When the checkout session this hold is taken under expires; the backend's sweep waits for it. */
   sessionExpiresAt?: string;
 };

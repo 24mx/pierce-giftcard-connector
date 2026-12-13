@@ -7,7 +7,7 @@ import {
   CartRedemptionFieldsClient,
   CommercetoolsCartRedemptionFieldsClient,
 } from '../clients/cart-redemption-fields.client';
-import { decompose, sumDenominations } from '../services/denominations';
+import { decompose } from '../services/denominations';
 import { provisionLoyaltyRedemption } from '../connectors/loyalty-provisioning';
 import { CartRedemption } from './cart-redemption';
 
@@ -28,10 +28,6 @@ export class DenominationCartRedemption implements CartRedemption {
 
   public carriedBy(cart: Cart): string | null {
     return this.fields.read(cart).redemptionId;
-  }
-
-  public amountOn(cart: Cart): number {
-    return sumDenominations(this.fields.read(cart).denominations);
   }
 
   public assertCurrency(currencyCode: string): void {
