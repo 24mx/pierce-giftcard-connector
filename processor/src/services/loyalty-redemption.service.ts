@@ -196,6 +196,11 @@ export class LoyaltyRedemptionService extends AbstractGiftCardService {
       cart = await this.ctCartService.getCart({ id: cart.id });
     }
 
+    // Asked only for its refusal: a cart a card payment already covers (Success or Pending charge or
+    // authorization) is refused before the ledger is touched, since points would only shrink a cart that
+    // is paid for. Without the old discount the cart owes more than 0, so the capped cart never reaches it.
+    await this.ctCartService.getPaymentAmount({ cart });
+
     const redemptionId = randomUUID();
     let hold: LoyaltyHoldResponse;
     try {

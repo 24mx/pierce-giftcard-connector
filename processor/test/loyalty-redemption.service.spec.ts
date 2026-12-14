@@ -173,9 +173,10 @@ describe('loyalty-redemption.service', () => {
       accounts,
       sessions,
     });
-    // The service asks commercetools for no "still owed" figure any more (the backend measures the cart
-    // itself). Modelled as the SDK behaves, so a call that comes back fails here as it would in production:
-    // the real getPaymentAmount refuses a cart that owes nothing (paid 0 >= total 0) as already paid in full.
+    // The quote asks commercetools for no "still owed" figure (the backend measures the cart itself); redeem
+    // asks only for its paid-in-full refusal. Modelled as the SDK behaves, so a call that comes back to the
+    // quote fails here as it would in production: the real getPaymentAmount refuses a cart that owes nothing
+    // (paid 0 >= total 0) as already paid in full.
     jest.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockImplementation(async ({ cart }) => {
       if (cart.totalPrice.centAmount <= 0) {
         throw new ErrorInvalidOperation('The cart has already been paid in full');
@@ -410,6 +411,31 @@ describe('loyalty-redemption.service', () => {
       await redeem(1000);
 
       expect(holdBody.sessionExpiresAt).toBe('2099-01-01T10:20:45.661Z');
+    });
+
+    /**
+     * A card payment that already covers the cart (a Success or Pending charge while the order is still
+     * being created): points spent now would only shrink a cart the charge has already paid for.
+     */
+    test('refuses a cart already paid in full before anything is held or written', async () => {
+      setupConfig();
+      jest
+        .spyOn(DefaultCartService.prototype, 'getCart')
+        .mockResolvedValue(getCartWithCustomerEmail('demo@example.com'));
+      jest
+        .spyOn(DefaultCartService.prototype, 'getPaymentAmount')
+        .mockRejectedValue(new ErrorInvalidOperation('The cart has already been paid in full'));
+      let held = false;
+      server.use(
+        http.post(`${LOYALTY_URL}/loyalty/redemption/hold`, () => {
+          held = true;
+          return HttpResponse.json({});
+        }),
+      );
+
+      await expect(redeem(1000)).rejects.toThrow('The cart has already been paid in full');
+      expect(held).toBe(false);
+      expect(cartFields.writes).toStrictEqual([]);
     });
 
     test('refuses a guest cart before anything is held or written', async () => {
