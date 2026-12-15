@@ -93,7 +93,7 @@ the cart's account (`customerId`) to loyalty; a cart without `customerId` (a gue
 
 | Route | Body | 200 | Errors |
 |---|---|---|---|
-| `POST /balance` | `{code}` (any string) | `points`, `amount`, `maxPoints`, `rate`, `openRedemptionId`, `openRedemptionPoints`, `openRedemptionLocked` | `CustomerNotIdentified` |
+| `POST /balance` | `{code}` (any string) | `points`, `amount`, `maxPoints`, `rate`, `openRedemptionId`, `openRedemptionPoints`, `openRedemptionLocked`, `cartTotalCents` (cart total before the points discount, null from a backend without it) | `CustomerNotIdentified` |
 | `POST /redeem` | `{code, redeemAmount: {centAmount, currencyCode}}` | `{redemptionId, points, appliedAmount}` | `CustomerNotIdentified`, `CustomerEmailNotVerified` (403), `InsufficientFunds`, `CurrencyNotMatch`, `CartAlreadyHeld`, `AmountNotDecomposable`, `DiscountNotApplied`, `FinalizationInProgress` |
 | `POST /finalize` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart`, `FinalizationInProgress` (409), `CardFloorBreached` (409) |
 | `POST /release` | `{redemptionId}` | `{result}` | `RedemptionNotOnCart` (404), `FinalizationInProgress` (409) |

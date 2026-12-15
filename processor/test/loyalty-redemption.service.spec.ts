@@ -135,6 +135,7 @@ const balanceBody = (overrides: Record<string, unknown> = {}) => ({
   cap: { maxPoints: 2600, maxCents: 2600 },
   openHoldPoints: 0,
   openHoldLocked: false,
+  cartTotalCents: 3000,
   ...overrides,
 });
 
@@ -236,7 +237,24 @@ describe('loyalty-redemption.service', () => {
         rate: 1,
         openRedemptionPoints: 0,
         openRedemptionLocked: false,
+        cartTotalCents: 3000,
       });
+    });
+
+    test('answers cartTotalCents as null, not 0, from a backend that does not send it', async () => {
+      setupConfig();
+      jest
+        .spyOn(DefaultCartService.prototype, 'getCart')
+        .mockResolvedValue(getCartWithCustomerEmail('demo@example.com'));
+      server.use(
+        http.get(`${LOYALTY_URL}/loyalty/redemption/balance`, () =>
+          HttpResponse.json(balanceBody({ cartTotalCents: undefined })),
+        ),
+      );
+
+      const result = await service.balance('');
+
+      expect(result.cartTotalCents).toBeNull();
     });
 
     /**

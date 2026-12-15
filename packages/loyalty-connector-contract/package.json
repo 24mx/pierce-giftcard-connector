@@ -1,6 +1,6 @@
 {
   "name": "@24mx/loyalty-connector-contract",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "Request/response schemas, error keys and examples of the Pierce loyalty gift card connector's storefront-facing routes (/balance, /redeem, /finalize, /release) and the denomination arithmetic the connector projects a points discount with",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

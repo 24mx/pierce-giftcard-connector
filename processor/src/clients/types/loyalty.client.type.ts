@@ -42,6 +42,12 @@ export type LoyaltyBalanceResponse = {
    * already-finalized redemption apart from one it has not finalized yet.
    */
   openHoldLocked?: boolean;
+  /**
+   * The cart's total before the loyalty discount, in the cart's currency (minor units): the total the
+   * backend measures the cap on. Present only when the request named a cart; absent from a backend
+   * before TASK-702.8.
+   */
+  cartTotalCents?: number;
 };
 
 export type LoyaltyHoldRequest = {

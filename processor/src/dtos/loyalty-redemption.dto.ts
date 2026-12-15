@@ -33,6 +33,11 @@ export const BalanceResponseSchema = Type.Object({
   // Whether openRedemptionId's own reservation is currently locked for final submission
   // (see FinalizeRequestSchema below), or null when the backend hasn't shipped this field yet.
   openRedemptionLocked: Type.Union([Type.Boolean(), Type.Null()]),
+  // The cart's total before the loyalty discount, in minor units of `amount.currencyCode`: the total the
+  // cap is measured on, passed through from the loyalty backend (the connector computes no total). Lets
+  // a caller price a points preview against the cart as it was before any points. Null when the backend
+  // hasn't shipped this field yet.
+  cartTotalCents: Type.Union([Type.Number(), Type.Null()]),
 });
 
 // Exactly one of the two names the redemption. `redeemPoints` reserves exactly those points and lets the

@@ -6,5 +6,6 @@
   "maxPoints": 2400,
   "rate": 1,
   "openRedemptionPoints": null,
-  "openRedemptionLocked": null
+  "openRedemptionLocked": null,
+  "cartTotalCents": 3000
 }

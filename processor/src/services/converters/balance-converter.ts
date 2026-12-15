@@ -34,6 +34,8 @@ export class BalanceConverter {
       // Same fail-closed treatment: null (not false) against a backend that hasn't shipped
       // openHoldLocked yet, since "not locked" and "unknown" must stay distinguishable.
       openRedemptionLocked: opts.openHoldLocked ?? null,
+      // Null (not 0) against a backend without cartTotalCents: 0 would claim an empty cart.
+      cartTotalCents: opts.cartTotalCents ?? null,
     };
   }
 }
